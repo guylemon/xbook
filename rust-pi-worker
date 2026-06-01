@@ -1,0 +1,19 @@
+#!/bin/bash
+
+set -euo pipefail
+
+PROMPT_FILE="./prompts/rust-coding-agent-system-prompt.md"
+XBOOK_DIR="./xbook"
+SYSTEM_MD_IN_XBOOK="${XBOOK_DIR}/.pi/SYSTEM.md"
+
+docker run -it \
+  --rm \
+  -v "${XBOOK_DIR}:/app" \
+  -v "${HOME}/.pi:/home/node/.pi" \
+  -v "${HOME}/.tmux.conf:/home/node/.tmux.conf" \
+  -v "${PROMPT_FILE}:/app/.pi/SYSTEM.md" \
+  --cap-drop=ALL \
+  --entrypoint "pi" \
+  my-pi \
+  --fifo_name "../home/node/.pi/agent/extensions/fifo-listener/worker"
+
