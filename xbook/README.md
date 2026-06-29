@@ -14,6 +14,7 @@ Terminal bookmark reader for X (Twitter). xbook caches your bookmarks in a local
 |----------|----------|-------------|
 | `XBOOK_CLIENT_ID` | yes | OAuth 2.0 client ID from the X developer portal |
 | `XBOOK_REDIRECT_URI` | yes | Registered callback URL (e.g. `http://127.0.0.1`) |
+| `XBOOK_SYNC_ON_STARTUP` | no | When `true` or `1`, TUI launch and post-auth queue background bookmark sync (legacy automatic behavior). Default: manual-only — browse cache without API fetch. |
 | `RUST_LOG` | no | Log filter for `log` / `env_logger` (e.g. `xbook=info`, `xbook=debug`) |
 
 `RUST_LOG` is optional. When unset, CLI subcommands default to `xbook=info`; the TUI defaults to `xbook=warn` to keep stderr quiet.
@@ -74,6 +75,15 @@ Sync uses the X bookmarks API. Each page fetch counts against your endpoint quot
 - **Observability** — `xbook sync` prints minimum remaining quota and retry count; logs emit the same stats at `info` when `RUST_LOG=xbook=info`.
 
 For endpoint limits, reset windows, and billing context, see [X Bookmarks API Reference — Rate Limits](../docs/X-Bookmarks-API-Reference.md#rate-limits).
+
+### Sync policy
+
+By default, the TUI shows bookmarks already stored in the local SQLite cache. It does **not** fetch from the X API on launch or after auth unless you opt in. To refresh data:
+
+- Run `xbook sync` (incremental) or `xbook sync --full` (full re-sync) from another terminal, or
+- Enable automatic background sync: `export XBOOK_SYNC_ON_STARTUP=true` before `cargo run` (restores pre-R-403 launch and post-auth behavior).
+
+After first-time auth with the manual-only default, the bookmark list may be empty until you run `xbook sync` once.
 
 ## Packaging
 

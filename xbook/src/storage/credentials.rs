@@ -220,17 +220,13 @@ mod tests {
             .expect("parse fixture expires_at")
             .with_timezone(&Utc);
 
-        let creds: StoredCredentials = serde_json::from_str(FIXTURE_JSON).expect("deserialize fixture");
+        let creds: StoredCredentials =
+            serde_json::from_str(FIXTURE_JSON).expect("deserialize fixture");
 
-        assert_eq!(
-            creds.access_token,
-            "test-access-token-example"
-        );
+        assert_eq!(creds.access_token, "test-access-token-example");
         assert_eq!(
             creds.refresh_token.as_deref(),
-            Some(
-                "test-refresh-token-example"
-            )
+            Some("test-refresh-token-example")
         );
         assert_eq!(creds.expires_at, expected_expires_at);
 
@@ -240,15 +236,10 @@ mod tests {
         let loaded = store.load().expect("load fixture file from disk");
         let loaded = loaded.expect("fixture credentials present");
 
-        assert_eq!(
-            loaded.access_token,
-            "test-access-token-example"
-        );
+        assert_eq!(loaded.access_token, "test-access-token-example");
         assert_eq!(
             loaded.refresh_token.as_deref(),
-            Some(
-                "test-refresh-token-example"
-            )
+            Some("test-refresh-token-example")
         );
         assert_eq!(loaded.expires_at, expected_expires_at);
     }

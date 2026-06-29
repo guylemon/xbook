@@ -296,6 +296,8 @@ pub struct App {
     /// Detail body width from the last draw; used by detail scroll key handlers (Phase D).
     #[allow(dead_code)]
     last_detail_body_width: u16,
+    /// When true, launch/post-auth may autostart background sync (R-403 opt-in).
+    sync_on_startup: bool,
     /// Monotonic id assigned when the sync worker is first started (tests only).
     #[cfg(test)]
     sync_start_generation: Option<u64>,
@@ -369,31 +371,36 @@ impl App {
         initial: AppBootstrap,
     ) -> Result<Self, Error> {
         match initial {
-            AppBootstrap::NeedsAuth(session) => Ok(Self {
-                view: AppView::Auth,
-                status_message: String::new(),
-                should_quit: false,
-                auth: Some(AuthUiState {
-                    session,
-                    input: String::new(),
-                    busy: false,
-                }),
-                list: None,
-                detail: None,
-                sort_order: BookmarkSortOrder::CreatedAtDesc,
-                user: None,
-                api_user: None,
-                sync: None,
-                sync_in_progress: false,
-                service,
-                db,
-                last_visible_rows: DEFAULT_LIST_VISIBLE_ROWS,
-                last_detail_visible_rows: DEFAULT_DETAIL_VISIBLE_ROWS,
-                last_detail_body_width: DEFAULT_DETAIL_BODY_WIDTH,
-                #[cfg(test)]
-                sync_start_generation: None,
-            }),
+            AppBootstrap::NeedsAuth(session) => {
+                let sync_on_startup = service.sync_on_startup();
+                Ok(Self {
+                    view: AppView::Auth,
+                    status_message: String::new(),
+                    should_quit: false,
+                    auth: Some(AuthUiState {
+                        session,
+                        input: String::new(),
+                        busy: false,
+                    }),
+                    list: None,
+                    detail: None,
+                    sort_order: BookmarkSortOrder::CreatedAtDesc,
+                    user: None,
+                    api_user: None,
+                    sync: None,
+                    sync_in_progress: false,
+                    service,
+                    db,
+                    last_visible_rows: DEFAULT_LIST_VISIBLE_ROWS,
+                    last_detail_visible_rows: DEFAULT_DETAIL_VISIBLE_ROWS,
+                    last_detail_body_width: DEFAULT_DETAIL_BODY_WIDTH,
+                    sync_on_startup,
+                    #[cfg(test)]
+                    sync_start_generation: None,
+                })
+            }
             AppBootstrap::Authenticated { summary, api_user } => {
+                let sync_on_startup = service.sync_on_startup();
                 let mut app = Self {
                     view: AppView::List,
                     status_message: String::new(),
@@ -411,6 +418,7 @@ impl App {
                     last_visible_rows: DEFAULT_LIST_VISIBLE_ROWS,
                     last_detail_visible_rows: DEFAULT_DETAIL_VISIBLE_ROWS,
                     last_detail_body_width: DEFAULT_DETAIL_BODY_WIDTH,
+                    sync_on_startup,
                     #[cfg(test)]
                     sync_start_generation: None,
                 };
@@ -450,6 +458,22 @@ impl App {
     #[must_use]
     pub(crate) fn api_user_for_test(&self) -> Option<&ApiUser> {
         self.api_user.as_ref()
+    }
+
+    /// Starts the background sync worker and queues incremental sync when
+    /// [`Self::sync_on_startup`] is true and the app is on [`AppView::List`].
+    ///
+    /// No-op when policy is manual-only (default). On worker start failure, sets
+    /// `status_message` from [`Error::user_message()`] (same as current `submit_redirect` path).
+    pub fn maybe_autostart_sync(&mut self) {
+        if !self.sync_on_startup || self.view != AppView::List {
+            return;
+        }
+        if let Err(err) = self.ensure_sync_started() {
+            self.status_message = err.user_message();
+        } else {
+            self.request_background_sync(false);
+        }
     }
 
     /// Starts the sync worker when authenticated and not already running.
@@ -647,7 +671,11 @@ impl App {
 
     fn list_status_for_user(&self) -> String {
         if self.list.as_ref().is_some_and(|list| list.items.is_empty()) {
-            "No bookmarks stored yet.".to_string()
+            if self.sync_on_startup {
+                "No bookmarks stored yet.".to_string()
+            } else {
+                "No bookmarks stored yet. Run xbook sync to fetch from X.".to_string()
+            }
         } else if let Some(user) = self.user.as_ref() {
             format!("Welcome, {} (@{})!", user.name, user.username)
         } else {
@@ -987,11 +1015,7 @@ impl App {
                             self.status_message = self.list_status_for_user();
                             self.view = AppView::List;
                             self.auth = None;
-                            if let Err(err) = self.ensure_sync_started() {
-                                self.status_message = err.user_message();
-                            } else {
-                                self.request_background_sync(false);
-                            }
+                            self.maybe_autostart_sync();
                         }
                         Err(err) => {
                             self.user = None;
@@ -1217,7 +1241,12 @@ mod tests {
     use crate::api::client::with_test_api_base_url;
     use crate::api::test_support::{json_content_type_header, mock_api_server};
     use crate::auth::service::with_force_start_auth_fail;
-    use crate::auth::test_support::{sample_config, temp_store};
+    use crate::auth::test_support::{
+        sample_config, sample_config_with_sync_on_startup, temp_store,
+    };
+
+    const MANUAL_ONLY_EMPTY_LIST_STATUS: &str =
+        "No bookmarks stored yet. Run xbook sync to fetch from X.";
     use crate::auth::token::with_test_token_url;
     use crate::error::{ApiError, AuthError, Error, SyncError, UiError};
     use crate::persistence::{
@@ -1278,6 +1307,14 @@ mod tests {
     fn test_app_auth() -> App {
         let (_temp, store) = temp_store();
         let service = crate::auth::AuthService::new(sample_config(), store);
+        let session = service.start_auth().expect("start_auth");
+        let (_dir, db) = test_db_arc();
+        App::new(service, db, AppBootstrap::NeedsAuth(session)).expect("new app")
+    }
+
+    fn test_app_auth_with_sync_on_startup() -> App {
+        let (_temp, store) = temp_store();
+        let service = crate::auth::AuthService::new(sample_config_with_sync_on_startup(), store);
         let session = service.start_auth().expect("start_auth");
         let (_dir, db) = test_db_arc();
         App::new(service, db, AppBootstrap::NeedsAuth(session)).expect("new app")
@@ -1766,22 +1803,22 @@ mod tests {
                 username: "example_user".to_string(),
             }
         );
-        assert_eq!(app.status_message, "No bookmarks stored yet.");
+        assert_eq!(app.status_message, MANUAL_ONLY_EMPTY_LIST_STATUS);
         assert!(app.list_state().expect("list").items.is_empty());
         assert_eq!(app.api_user_for_test(), Some(&mock_users_me_api_user()));
         assert!(
-            app.sync_is_some_for_test(),
-            "post-auth transition should start background sync worker"
+            !app.sync_is_some_for_test(),
+            "manual-only default should not start background sync worker"
         );
 
         app.shutdown_sync().expect("shutdown");
     }
 
     #[test]
-    fn submit_redirect_success_queues_background_sync() {
+    fn submit_redirect_success_queues_background_sync_when_opt_in() {
         use std::time::Duration;
 
-        let mut app = test_app_auth();
+        let mut app = test_app_auth_with_sync_on_startup();
         let session_state = app.auth_state().expect("auth").session.state.clone();
         let token_mock = MockTokenServer::start_success();
         let api_mock = users_me_mock();
@@ -1873,7 +1910,7 @@ mod tests {
         assert_eq!(app.view, AppView::List);
         assert_eq!(app.user().expect("user").username.as_str(), "example_user");
         assert!(app.auth_state().is_none());
-        assert_eq!(app.status_message, "No bookmarks stored yet.");
+        assert_eq!(app.status_message, MANUAL_ONLY_EMPTY_LIST_STATUS);
         assert_eq!(app.api_user_for_test(), Some(&mock_users_me_api_user()));
     }
 
@@ -2755,6 +2792,12 @@ mod tests {
     }
 
     #[test]
+    fn list_status_manual_only_empty_list_mentions_sync_cli() {
+        let app = test_app_list();
+        assert_eq!(app.status_message, MANUAL_ONLY_EMPTY_LIST_STATUS);
+    }
+
+    #[test]
     fn apply_sync_event_completed_zero_new_falls_back_to_empty_list_status() {
         let mut app = test_app_list();
 
@@ -2768,7 +2811,50 @@ mod tests {
             ..Default::default()
         }));
 
-        assert_eq!(app.status_message, "No bookmarks stored yet.");
+        assert_eq!(app.status_message, MANUAL_ONLY_EMPTY_LIST_STATUS);
+    }
+
+    #[test]
+    fn maybe_autostart_sync_no_op_when_manual_only() {
+        let (_temp, mut app) = test_app_list_with_credentials();
+        app.maybe_autostart_sync();
+        assert!(!app.sync_is_some_for_test());
+    }
+
+    #[test]
+    fn maybe_autostart_sync_queues_when_opt_in() {
+        use std::time::Duration;
+
+        let (temp, store) = temp_store();
+        store.save(&fresh_credentials()).expect("seed creds");
+        let service = crate::auth::AuthService::new(sample_config_with_sync_on_startup(), store);
+        let (_dir, db) = test_db_arc();
+        let mut app = App::new(
+            service,
+            db,
+            authenticated_bootstrap(
+                AuthenticatedUserSummary {
+                    name: "Test User".to_string(),
+                    username: "testuser".to_string(),
+                },
+                TEST_API_USER_ID,
+            ),
+        )
+        .expect("new app");
+        let _keep_temp = temp;
+
+        app.maybe_autostart_sync();
+        assert!(app.sync_is_some_for_test());
+
+        let event = app
+            .sync_event_recv_timeout_for_test(Duration::from_secs(5))
+            .expect("opt-in autostart should queue background sync Run");
+        assert!(
+            matches!(event, SyncEvent::Started { .. }),
+            "expected Started after Run queued, got {event:?}"
+        );
+
+        app.shutdown_sync().expect("shutdown");
     }
 
     #[test]
@@ -2852,7 +2938,7 @@ mod tests {
             while std::time::Instant::now() < deadline {
                 app.on_tick();
                 if !app.sync_in_progress_for_test()
-                    && app.status_message == "No bookmarks stored yet."
+                    && app.status_message == MANUAL_ONLY_EMPTY_LIST_STATUS
                 {
                     break;
                 }
@@ -2860,7 +2946,7 @@ mod tests {
             }
 
             assert!(!app.sync_in_progress_for_test());
-            assert_eq!(app.status_message, "No bookmarks stored yet.");
+            assert_eq!(app.status_message, MANUAL_ONLY_EMPTY_LIST_STATUS);
 
             app.shutdown_sync().expect("shutdown");
         });

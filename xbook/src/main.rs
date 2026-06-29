@@ -83,8 +83,7 @@ fn run_tui() -> Result<(), Error> {
     )?));
     let mut app = App::bootstrap(service, db)?;
     if app.view == AppView::List {
-        app.ensure_sync_started()?;
-        app.request_background_sync(false);
+        app.maybe_autostart_sync();
     }
     let result = xbook::ui::run_app(&mut app);
     app.shutdown_sync()?;

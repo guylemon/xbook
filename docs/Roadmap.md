@@ -7,7 +7,6 @@
 **Related documents**:
 - [`Architecture.md`](Architecture.md) — system design and original phase plan
 - [`Features.md`](Features.md) — full Gherkin target behavior (post-MVP source of truth)
-- [`Draft-Description.md`](Draft-Description.md) — original product sketch
 - [`xbook/README.md`](../xbook/README.md) — operator onboarding (shipped in Phase 5)
 
 **How to use this document**: Each item has a stable ID (`R-###`) and an empty **Priority** field for you to fill in (e.g. P0 / P1 / P2, or numeric rank). Items are grouped by theme, not execution order. Dependencies are noted where obvious.
@@ -20,9 +19,9 @@
 |-------|------:|-----|
 | [A. Appendix B trimmed / deferred](#a-appendix-b-trimmed--deferred-v1x) | 8 | R-001 – R-008 |
 | [B. Appendix B out of scope](#b-appendix-b-out-of-scope-v2) | 6 | R-101 – R-106 |
-| [C. Hardening & sync follow-ups](#c-hardening--sync-follow-ups) | 5 | R-201 – R-205 |
+| [C. Hardening & sync follow-ups](#c-hardening--sync-follow-ups) | 6 | R-201 – R-206 |
 | [D. Features.md Gherkin gaps](#d-featuresmd-gherkin-gaps) | 4 | R-301 – R-304 |
-| [E. TUI / operator convenience](#e-tui--operator-convenience) | 2 | R-401 – R-402 |
+| [E. TUI / operator convenience](#e-tui--operator-convenience) | 3 | R-401 – R-403 |
 | [F. Non-functional / release engineering](#f-non-functional--release-engineering) | 8 | R-501 – R-508 |
 
 ---
@@ -150,31 +149,6 @@ Items listed under **“Out of Scope for v1”** in Appendix B. Larger efforts; 
 | **Source** | Architecture §1; Appendix B |
 | **Description** | Full-text search and advanced filtering beyond `created_at` sort. Likely SQLite FTS5 + indexer. |
 
-### R-104 — Multi-account support
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | Appendix B out of scope |
-| **Description** | Switch between multiple X accounts; per-account DB namespaces or `user_id` partitioning; account picker in TUI. |
-
-### R-105 — Production distribution packages
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | Appendix B; hardening-TASK Phase 5 deferred |
-| **Description** | Publish to **crates.io**, `.deb` / RPM, Flatpak, Homebrew formula, etc. README Packaging section covers local `cargo build --release` only. |
-| **Workaround today** | `cargo install --path .` or copy `target/release/xbook`. |
-
-### R-106 — Public / multi-user distribution model
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | Architecture §1 Non-Goals |
-| **Description** | Broader distribution, multi-user concerns, hardened security bar beyond personal-tool threat model. |
-
 ---
 
 ## C. Hardening & sync follow-ups
@@ -225,6 +199,18 @@ Deferred from Phase 5 ([`hardening-TASK.md`](tasks/complete/hardening-TASK.md)) 
 | **Source** | sync-TASK / Architecture implicit gap |
 | **Description** | When authenticated `user_id` changes, purge or namespace local bookmarks so one account’s cache is not shown under another. |
 | **Workaround today** | Single-account personal use; manual DB delete if switching accounts. |
+
+### R-206 — `auth logout` without OAuth env vars
+
+| Field | Value |
+|-------|-------|
+| **Priority** | _unset_ |
+| **Source** | Operator friction; [`xbook/README.md`](../xbook/README.md) env var requirements |
+| **Description** | `xbook auth logout` should clear stored credentials **without** requiring `XBOOK_CLIENT_ID` or `XBOOK_REDIRECT_URI`. Logout only needs the credentials file path (XDG config dir resolution + `credentials.json`); it does not call the X API. Today `run_auth_logout` uses `auth_service()` → `Config::load()`, which fails when OAuth env vars are unset — forcing operators to export client credentials just to sign out, or to delete `~/.config/xbook/credentials.json` manually. |
+| **Workaround today** | Set OAuth env vars before `xbook auth logout`, or manually delete the credentials file under the config dir. |
+| **Depends on** | — |
+| **Likely touch** | `main.rs` (`run_auth_logout`, possibly `run_auth_status`), `config.rs` (path-only resolution helper), `auth/service.rs` or `storage/` (logout via store without full `AuthService` bootstrap) |
+| **Notes** | `auth status` has the same `Config::load()` coupling; consider the same path-only bootstrap for consistency, but scope this item to logout unless expanded deliberately. |
 
 ---
 
@@ -277,7 +263,7 @@ Deferred from Phase 3.4 / 4 task docs; not in Appendix B but repeatedly noted as
 |-------|-------|
 | **Priority** | _unset_ |
 | **Source** | [`tui-sync-TASK.md`](tasks/complete/tui-sync-TASK.md) out of scope |
-| **Description** | Keyboard shortcut or palette command to queue `SyncCommand::Run { force_full: false }` on demand (in addition to launch/post-auth automatic sync). |
+| **Description** | Keyboard shortcut or palette command to queue `SyncCommand::Run { force_full: false }` on demand. Primary in-app sync path once R-403 makes launch/post-auth sync opt-in. |
 | **Workaround today** | `xbook sync` in another terminal; relaunch TUI. |
 
 ### R-402 — Force full sync from TUI
@@ -288,6 +274,17 @@ Deferred from Phase 3.4 / 4 task docs; not in Appendix B but repeatedly noted as
 | **Source** | [`tui-sync-TASK.md`](tasks/complete/tui-sync-TASK.md); [`tui-detail-TASK.md`](tasks/complete/tui-detail-TASK.md) |
 | **Description** | Expose `SyncCommand::Run { force_full: true }` from TUI (palette or modifier+key). |
 | **Workaround today** | `xbook sync --full` (CLI). |
+
+### R-403 — Manual-only sync by default (no startup sync)
+
+| Field | Value |
+|-------|-------|
+| **Priority** | _unset_ |
+| **Source** | Operator cost control; X API pay-per-use model (see R-204) |
+| **Description** | **Default**: do not run background sync on TUI launch or after successful authentication. Show cached bookmarks from SQLite immediately; operator syncs on demand via `xbook sync` (CLI) or R-401/R-402 (TUI). Rationale: X API calls incur cost; processing existing bookmarks is usually higher priority than fetching the latest. Optional config (e.g. `sync.on_startup = true`) for operators who want the current automatic behavior. |
+| **Workaround today** | Every launch and post-auth flow triggers automatic sync (Architecture §7.2). Avoid opening the TUI when you do not want a sync, or use `xbook sync` only from CLI without launching the TUI. |
+| **Depends on** | R-401 recommended for a discoverable in-app sync path; not strictly blocking |
+| **Likely touch** | `app.rs` bootstrap / post-auth sync triggers, `config.rs` (new default + opt-in flag), README operator notes |
 
 ---
 
@@ -313,13 +310,6 @@ Optional work to **ship, maintain, and document** the MVP — no new user-facing
 | **Description** | GitHub Actions / GitLab CI running `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets` on push/PR. |
 | **Workaround today** | Manual toolchain gate (Phase H). |
 
-### R-503 — crates.io publish
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | hardening-TASK; Appendix B |
-| **Description** | Publish `xbook` crate for `cargo install xbook`. Requires metadata polish, license file, README crates.io blurb, API key. Sub-item of R-105. |
 
 ### R-504 — Task doc hygiene in `tasks/complete/`
 
@@ -366,75 +356,45 @@ Optional work to **ship, maintain, and document** the MVP — no new user-facing
 
 ---
 
-## Suggested dependency graph (optional)
-
-```mermaid
-flowchart TD
-  R003[R-003 Dynamic palette]
-  R001[R-001 TUI logout]
-  R002[R-002 TUI re-auth]
-  R007[R-007 Auth palette commands]
-  R401[R-401 Manual sync]
-  R402[R-402 Force full sync]
-  R004[R-004 Stale indicators]
-  R005[R-005 Detail metadata]
-  R502[R-502 CI]
-  R501[R-501 Version tag]
-  R503[R-503 crates.io]
-
-  R003 --> R001
-  R003 --> R002
-  R003 --> R401
-  R003 --> R402
-  R007 --> R003
-  R001 --> R008
-  R004 --> R302
-  R006 --> R301
-  R502 --> R501
-  R501 --> R503
-```
-
----
-
 ## Prioritization worksheet
+
+- P0 is high priority
 
 Copy this table and fill **Priority** / **Target** when ready:
 
 | ID | Title | Priority | Target | Notes |
 |----|-------|----------|--------|-------|
-| R-001 | TUI logout | | | |
-| R-002 | TUI re-auth | | | |
-| R-003 | Dynamic command palette | | | |
-| R-004 | Offline / stale indicators | | | |
-| R-005 | Detail metadata | | | |
-| R-006 | Granular auth errors | | | |
-| R-007 | Auth palette commands | | | |
-| R-008 | Logout + cached list | | | |
-| R-101 | Bookmark mutations | | | |
-| R-102 | Folder management | | | |
-| R-103 | Search / FTS | | | |
-| R-104 | Multi-account | | | |
-| R-105 | OS packages | | | |
-| R-106 | Public distribution | | | |
-| R-201 | Unbookmark detection | | | |
-| R-202 | tracing migration | | | |
-| R-203 | Log rotation | | | |
-| R-204 | Live billing API | | | |
-| R-205 | Account-switch purge | | | |
-| R-301 | Auth Gherkin scenarios | | | |
-| R-302 | Offline Gherkin copy | | | |
-| R-303 | Auth palette Gherkin | | | |
-| R-304 | Gherkin acceptance harness | | | |
-| R-401 | Manual sync (TUI) | | | |
-| R-402 | Force full sync (TUI) | | | |
-| R-501 | Version tag & release | | | |
-| R-502 | CI pipeline | | | |
-| R-503 | crates.io publish | | | |
-| R-504 | Task doc hygiene | | | |
-| R-505 | Architecture roadmap link | | | |
-| R-506 | Features traceability matrix | | | |
-| R-507 | CHANGELOG | | | |
-| R-508 | License / contributing | | | |
+| R-001 | TUI logout | P3 | | |
+| R-002 | TUI re-auth | P3 | | |
+| R-003 | Dynamic command palette | P3 | | |
+| R-004 | Offline / stale indicators | P3 | | |
+| R-005 | Detail metadata | P1 | | |
+| R-006 | Granular auth errors | P3 | | |
+| R-007 | Auth palette commands | P3 | | |
+| R-008 | Logout + cached list | P3 | | |
+| R-101 | Bookmark mutations | P2 | | |
+| R-102 | Folder management | P2 | | |
+| R-103 | Search / FTS | P1 | | |
+| R-201 | Unbookmark detection | P3 | | |
+| R-202 | tracing migration | P2 | | |
+| R-203 | Log rotation | P2 | | |
+| R-204 | Live billing API | P1 | | |
+| R-205 | Account-switch purge | P3 | | |
+| R-206 | `auth logout` without OAuth env | | | |
+| R-301 | Auth Gherkin scenarios | P3 | | |
+| R-302 | Offline Gherkin copy | P3 | | |
+| R-303 | Auth palette Gherkin | P3 | | |
+| R-304 | Gherkin acceptance harness | P1 | | |
+| R-401 | Manual sync (TUI) | P1 | | |
+| R-402 | Force full sync (TUI) | P2 | | |
+| R-403 | Manual-only sync by default | P0 | | |
+| R-501 | Version tag & release | P0 | | |
+| R-502 | CI pipeline | P0 | | |
+| R-504 | Task doc hygiene | P0 | | |
+| R-505 | Architecture roadmap link | P0 | done | Linked in Architecture.md header, §9, §11, Appendix B |
+| R-506 | Features traceability matrix | P1 | | |
+| R-507 | CHANGELOG | P0 | | |
+| R-508 | License / contributing | P1 | | |
 
 ---
 

@@ -374,6 +374,7 @@ mod tests {
             scopes: DEFAULT_SCOPES.to_string(),
             config_dir: std::path::PathBuf::from("/tmp/xbook-test/config"),
             data_dir: std::path::PathBuf::from("/tmp/xbook-test/data"),
+            sync_on_startup: false,
         };
         let state = "state&val=1%2";
         let code_challenge = "challenge with spaces";

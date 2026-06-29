@@ -405,7 +405,8 @@ mod tests {
 
     #[test]
     fn test_token_response_deserialize_fixture_raw_json() {
-        let token: TokenResponse = serde_json::from_str(FIXTURE_TOKEN_JSON).expect("deserialize fixture");
+        let token: TokenResponse =
+            serde_json::from_str(FIXTURE_TOKEN_JSON).expect("deserialize fixture");
 
         assert_eq!(token.access_token, FIXTURE_ACCESS_TOKEN);
         assert_eq!(token.refresh_token.as_deref(), Some(FIXTURE_REFRESH_TOKEN));
@@ -462,7 +463,8 @@ mod tests {
 
     #[test]
     fn test_token_to_stored_credentials_expires_at_with_skew() {
-        let token: TokenResponse = serde_json::from_str(FIXTURE_TOKEN_JSON).expect("deserialize fixture");
+        let token: TokenResponse =
+            serde_json::from_str(FIXTURE_TOKEN_JSON).expect("deserialize fixture");
         let before = Utc::now();
         let creds = token_to_stored_credentials(token).expect("convert token");
         let after = Utc::now();
@@ -500,7 +502,8 @@ mod tests {
 
     #[test]
     fn test_token_response_debug_redacts_tokens() {
-        let token: TokenResponse = serde_json::from_str(FIXTURE_TOKEN_JSON).expect("deserialize fixture");
+        let token: TokenResponse =
+            serde_json::from_str(FIXTURE_TOKEN_JSON).expect("deserialize fixture");
         let debug = format!("{token:?}");
 
         assert!(!debug.contains(FIXTURE_ACCESS_TOKEN));

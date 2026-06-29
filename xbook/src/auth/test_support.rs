@@ -10,7 +10,14 @@ pub fn sample_config() -> Config {
         scopes: DEFAULT_SCOPES.to_string(),
         config_dir: std::path::PathBuf::from("/tmp/xbook-test/config"),
         data_dir: std::path::PathBuf::from("/tmp/xbook-test/data"),
+        sync_on_startup: false,
     }
+}
+
+pub fn sample_config_with_sync_on_startup() -> Config {
+    let mut config = sample_config();
+    config.sync_on_startup = true;
+    config
 }
 
 pub fn temp_store() -> (tempfile::TempDir, FileCredentialStore) {

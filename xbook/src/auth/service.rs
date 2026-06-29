@@ -72,6 +72,11 @@ impl<S: CredentialStore> AuthService<S> {
         Self { config, store }
     }
 
+    #[must_use]
+    pub(crate) fn sync_on_startup(&self) -> bool {
+        self.config.sync_on_startup
+    }
+
     /// Generates PKCE parameters and returns a browser-openable authorization URL.
     ///
     /// # Errors

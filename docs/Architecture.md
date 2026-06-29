@@ -1,11 +1,12 @@
 # XBook Architecture
 
-**Status**: Accepted for MVP scope
-**Date**: 2026-06  
+**Status**: Accepted for MVP scope; sync default updated post-MVP per [`Roadmap.md`](Roadmap.md) **R-403**
+**Date**: 2026-06 (sync policy: 2026-07)  
 **Audience**: Development team (initially solo)  
 **Related Documents**:
 - `Draft-Description.md`
 - `Features.md` (Gherkin specifications)
+- `Roadmap.md` (post-MVP priorities, including R-403 sync policy)
 - `X-API-Onboarding-Guide.md`
 - `X-Bookmarks-API-Reference.md`
 
@@ -40,6 +41,7 @@ XBook is a personal Rust terminal application for viewing and managing X (Twitte
 | Personal tool only | Lower security bar than a distributed app, but token hygiene and least-privilege scopes remain important. |
 | X API characteristics | No `bookmarked_at` timestamp returned. Results ordered by bookmark recency (newest first). Pay-per-use + rate limits apply. |
 | Offline-first | Local DB is the source of truth for the UI. Network sync is best-effort. |
+| Sync policy (R-403) | **Default:** TUI does **not** auto-sync on launch or after auth — show cached bookmarks immediately; operator fetches updates on demand (`xbook sync` CLI, or TUI command per R-401). **Opt-in:** `XBOOK_SYNC_ON_STARTUP=true` restores automatic background sync at launch and post-auth. Rationale: API calls incur cost; browsing cached data is the primary use case. |
 
 **Key Tradeoff**: Simplicity vs. responsiveness. We accept a small amount of blocking risk for network calls in early phases in exchange for dramatically simpler code. A worker-thread + channel pattern will be introduced early to protect the TUI loop.
 
@@ -60,7 +62,7 @@ XBook is a personal Rust terminal application for viewing and managing X (Twitte
 │                   Application Core / Orchestrator               │
 │  • AppState (auth status, current view, selection, sort mode)   │
 │  • Command dispatcher / reducer                                   │
-│  • Coordinates background sync with UI updates                  │
+│  • Coordinates on-demand background sync with UI updates        │
 └───────────────────┬───────────────────────────┬─────────────────┘
                     │                           │
             ┌───────▼────────┐          ┌───────▼─────────────────┐
@@ -97,7 +99,7 @@ xbook/
 │   ├── main.rs
 │   ├── app.rs                 # App struct, run loop, top-level state machine
 │   ├── error.rs               # Unified Error enum (std::error)
-│   ├── config.rs              # Paths, constants, env var handling
+│   ├── config.rs              # Paths, constants, env var handling (incl. sync policy)
 │   │
 │   ├── domain/                # Core business types (no I/O)
 │   │   ├── bookmark.rs
@@ -194,6 +196,21 @@ Config directory resolution (for credentials and similar) is implemented directl
 - Categories: `Auth`, `Api`, `Database`, `Ui`, `Config`.
 - UI layer translates errors into user-facing messages that match the Gherkin scenarios.
 
+### 5.6 Sync trigger policy (R-403)
+
+The sync engine and `SyncCoordinator` remain available for background execution, but **when** sync runs is operator-controlled by default:
+
+| Trigger | Default (R-403) | `XBOOK_SYNC_ON_STARTUP=true` |
+|---------|-----------------|------------------------------|
+| TUI launch with valid creds | Show cached list only | Queue incremental background sync after list loads |
+| Post-auth transition to List | Show cached list only (may be empty on first auth) | Queue initial/incremental background sync |
+| `xbook sync` / `xbook sync --full` (CLI) | Always available | Always available |
+| TUI manual sync (R-401 / R-402) | Recommended once implemented | Same |
+
+**First-time auth:** With manual-only default, the list may be empty until the operator runs `xbook sync` (or enables startup sync). The auth flow still fetches `users/me` for user identity; it does **not** imply a bookmark fetch.
+
+**Implementation note:** `Config` reads `XBOOK_SYNC_ON_STARTUP` at load time; unset or any value other than `true`/`1` means manual-only. Document in `README.md`.
+
 ---
 
 ## 6. Data Model (Initial Sketch)
@@ -244,7 +261,7 @@ CREATE TABLE sync_state (
 2. User opens URL in browser, authorizes, copies redirect URL.
 3. Paste → parse & validate (state, code present, not expired).
 4. Exchange code + verifier for tokens.
-5. On success: store credentials, fetch `users/me` to learn user ID, trigger initial sync, transition to List view.
+5. On success: store credentials, fetch `users/me` to learn user ID, transition to List view (load cached bookmarks from DB — may be empty on first auth). Queue background bookmark sync **only** when `XBOOK_SYNC_ON_STARTUP=true`; otherwise operator runs `xbook sync` or a TUI sync command (R-401).
 6. Error paths: malformed URL, expired code, access denied, network failure during exchange → surface specific messages + offer "generate new URL".
 
 ### 7.2 Startup & Sync Flow
@@ -252,12 +269,12 @@ CREATE TABLE sync_state (
 2. If none → enter Auth flow.
 3. If present but expired → attempt refresh. On refresh failure → force re-auth.
 4. If valid → load cached bookmarks from DB immediately (show list).
-5. In background: fetch new bookmarks (incremental or full as needed).
-6. On network failure: remain on cached data + show "offline / stale" indicator.
-7. Merge results: insert only new/updated bookmarks, update `sync_state`.
+5. **Default (R-403):** Do **not** fetch bookmarks automatically. Operator updates data via `xbook sync` (CLI) or TUI manual sync (R-401 / R-402). **Opt-in:** When `XBOOK_SYNC_ON_STARTUP=true`, queue incremental background sync after step 4 (and after post-auth per §7.1 step 5).
+6. **When sync runs** (operator-triggered or opt-in startup): fetch new bookmarks (incremental or full as needed) on the background worker; on network failure remain on cached data and surface a status-line message (explicit offline/stale indicators deferred per Appendix B).
+7. **When sync completes successfully:** merge results — insert only new/updated bookmarks, update `sync_state`.
 
 ### 7.3 User Interaction Flow (List ↔ Detail)
-- List view: j/k (or arrows) move selection; Enter opens detail; command palette for sort, re-auth, logout, etc.
+- List view: j/k (or arrows) move selection; Enter opens detail; command palette for sort, sync (R-401), re-auth, logout, etc.
 - Detail view: j/k scroll content; Esc returns to list (preserving selection).
 - Command palette is context-sensitive (different commands available in Auth vs List vs Detail).
 
@@ -296,7 +313,7 @@ CREATE TABLE sync_state (
 - ratatui skeleton + event loop.
 - Auth view (URL + paste prompt).
 - Read-only bookmark list with j/k navigation.
-- Background sync integration (list populates/refreshs).
+- Background sync integration (`SyncCoordinator` + channels); list loads from cache immediately; fetch on demand by default (R-403), opt-in startup sync via `XBOOK_SYNC_ON_STARTUP`.
 
 **Phase 4 – Feature Parity (v1 target)**
 - Tweet detail view + internal scrolling.
@@ -312,6 +329,11 @@ CREATE TABLE sync_state (
 - Packaging & distribution notes (optional).
 - Documentation and README.
 
+**Post-MVP (see [`Roadmap.md`](Roadmap.md))**
+- **R-403** — Manual-only sync by default; `XBOOK_SYNC_ON_STARTUP` opt-in (architecture updated in §5.6, §7).
+- **R-401 / R-402** — Discoverable TUI sync commands (recommended companion to R-403).
+- Appendix B trimmed items, Gherkin gaps, release engineering — per roadmap worksheet.
+
 ---
 
 ## 10. Risks & Open Questions
@@ -322,8 +344,11 @@ CREATE TABLE sync_state (
 
 ## 11. Recommendations & Next Steps
 
-1. **Prototype the auth flow** (Phase 1) as a small spike against the real X API before building UI.
-2. **Start with a minimal vertical slice**: "No credentials → show auth URL → paste redirect → store tokens → fetch user → show 'Authenticated!' message" before any TUI work.
+MVP (Phases 0–5) is complete. Post-MVP work is tracked in [`Roadmap.md`](Roadmap.md).
+
+1. **Implement R-403** — Change TUI default to manual-only sync; add `XBOOK_SYNC_ON_STARTUP` to `config.rs`; update `README.md` operator notes.
+2. **Implement R-401** — TUI manual sync command so operators need not leave the app or use CLI.
+3. **Prioritize** remaining roadmap items via the worksheet in `Roadmap.md` (P0/P1/P2).
 
 ---
 
@@ -373,7 +398,7 @@ rand = "0.8"
 A solo user can:
 - Authenticate their X account (using the terminal-friendly OAuth PKCE redirect-paste method).
 - On subsequent launches, see their bookmarked posts in a keyboard-navigable terminal UI.
-- Browse previously seen bookmarks immediately (offline or not), with new bookmarks from X incorporated when connectivity allows.
+- Browse previously seen bookmarks immediately (offline or not), with new bookmarks from X incorporated when the operator chooses to sync (CLI or TUI; opt-in automatic sync via `XBOOK_SYNC_ON_STARTUP`).
 - Open individual bookmarks to read full text.
 - Use the documented keyboard controls from Draft-Description.md for navigation and viewing.
 - Have their credentials persisted securely across runs, with refresh where possible.
@@ -392,10 +417,11 @@ A solo user can:
 - Re-auth triggered automatically when stored creds are invalid.
 - **Deferred for v1**: Explicit "log out" and "re-authenticate" commands in the UI/command palette. (User may manually remove the credentials file under the config dir if logout is required before v1.x.)
 
-**Bookmark Synchronization & Offline**
+**Bookmark Synchronization & Offline** (default updated post-MVP per **R-403**; see §5.6, §7.2)
 - After auth or on launch with creds: load any locally persisted bookmarks and display them immediately in the list view.
-- Attempt to fetch current bookmarks from X (in background) and merge any newly bookmarked items.
-- On launch with no network: display the last cached set of bookmarks.
+- **Default:** Do **not** automatically fetch bookmarks from X on TUI launch or post-auth. Operator runs `xbook sync` (CLI) or a TUI sync command (R-401) when updates are wanted. First-time auth may show an empty list until the first manual sync.
+- **Opt-in:** When `XBOOK_SYNC_ON_STARTUP=true`, queue background fetch (incremental or full) after the cached list is shown, merging newly bookmarked items when connectivity allows.
+- On launch with no network: display the last cached set of bookmarks (unchanged).
 - **Trimmed for v1**: No requirement for explicit staleness messaging such as "the displayed bookmarks may not include recent changes" or dedicated "offline" indicators. (The data is simply what was last successfully synced.)
 
 **Viewing the Bookmark List**
@@ -435,8 +461,9 @@ A solo user can:
 - Multi-account support, distribution, or production packaging.
 
 ### Relation to Other Documents
-- This appendix takes precedence over the full Gherkin scenarios in `Features.md` for determining v1 completion criteria. Features.md remains the source of truth for the *eventual* complete behavior and for post-v1 work.
-- The implementation roadmap (section 9) should target a vertical slice that covers the "In Scope" items above by the end of Phase 4. Some Phase 4 bullets (e.g., "Logout + re-auth from palette", certain error messages, full command palette) are relaxed or re-prioritized for v1.
+- This appendix took precedence over the full Gherkin scenarios in `Features.md` for determining **v1 (MVP) completion criteria**. Features.md remains the source of truth for the *eventual* complete behavior and for post-v1 work.
+- The implementation roadmap (section 9) targeted a vertical slice covering the "In Scope" items above by the end of Phase 4. Some Phase 4 bullets (e.g., "Logout + re-auth from palette", certain error messages, full command palette) were relaxed or re-prioritized for v1.
+- **Post-MVP behavior changes** (e.g., R-403 manual-only sync default) are tracked in [`Roadmap.md`](Roadmap.md) and reflected in the main architecture sections they affect (§5.6, §7). MVP shipped with automatic startup/post-auth sync; R-403 changes the *default* going forward.
 - Section 10 Risk #1 ("Exact scope set for v1") is resolved by this appendix.
 
 ### Non-Goals (unchanged)

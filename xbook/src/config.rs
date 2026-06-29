@@ -11,6 +11,7 @@ use crate::error::ConfigError;
 pub const APP_NAME: &str = "xbook";
 pub const ENV_CLIENT_ID: &str = "XBOOK_CLIENT_ID";
 pub const ENV_REDIRECT_URI: &str = "XBOOK_REDIRECT_URI";
+pub const ENV_SYNC_ON_STARTUP: &str = "XBOOK_SYNC_ON_STARTUP";
 pub const OAUTH_AUTHORIZE_URL: &str = "https://x.com/i/oauth2/authorize";
 pub const OAUTH_TOKEN_URL: &str = "https://api.x.com/2/oauth2/token";
 pub const DEFAULT_SCOPES: &str = "bookmark.read users.read tweet.read offline.access";
@@ -34,6 +35,16 @@ pub const BOOKMARK_MAX_RESULTS: u8 = 100;
 /// Returns the env var value when set and non-empty after trimming whitespace.
 /// Whitespace-only values are treated as unset; otherwise leading/trailing
 /// whitespace is stripped from the returned string.
+fn sync_on_startup_from_env() -> bool {
+    match std::env::var(ENV_SYNC_ON_STARTUP) {
+        Ok(value) => {
+            let trimmed = value.trim();
+            trimmed.eq_ignore_ascii_case("true") || trimmed == "1"
+        }
+        Err(_) => false,
+    }
+}
+
 fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name).ok().and_then(|value| {
         let trimmed = value.trim();
@@ -79,6 +90,8 @@ pub struct Config {
     pub scopes: String,
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
+    /// When true, TUI launch and post-auth queue incremental background sync (pre-R-403 behavior).
+    pub sync_on_startup: bool,
 }
 
 impl Config {
@@ -106,6 +119,7 @@ impl Config {
             scopes: DEFAULT_SCOPES.to_string(),
             config_dir,
             data_dir,
+            sync_on_startup: sync_on_startup_from_env(),
         })
     }
 
@@ -401,6 +415,78 @@ mod tests {
         assert_eq!(BOOKMARK_USER_FIELDS, "username,name,profile_image_url");
 
         assert_eq!(BOOKMARK_MAX_RESULTS, 100);
+    }
+
+    #[test]
+    fn sync_on_startup_defaults_false_when_unset() {
+        let mut guard = EnvGuard::new();
+        guard.set(ENV_SYNC_ON_STARTUP, None);
+
+        assert!(!sync_on_startup_from_env());
+    }
+
+    #[test]
+    fn sync_on_startup_defaults_false_when_whitespace_only() {
+        let mut guard = EnvGuard::new();
+        guard.set(ENV_SYNC_ON_STARTUP, Some("   \t  "));
+
+        assert!(!sync_on_startup_from_env());
+    }
+
+    #[test]
+    fn sync_on_startup_true_for_true_and_one() {
+        let mut guard = EnvGuard::new();
+        guard.set(ENV_SYNC_ON_STARTUP, Some("true"));
+        assert!(sync_on_startup_from_env());
+
+        guard.set(ENV_SYNC_ON_STARTUP, Some("TRUE"));
+        assert!(sync_on_startup_from_env());
+
+        guard.set(ENV_SYNC_ON_STARTUP, Some("1"));
+        assert!(sync_on_startup_from_env());
+    }
+
+    #[test]
+    fn sync_on_startup_false_for_other_values() {
+        let mut guard = EnvGuard::new();
+        for value in ["false", "0", "yes", "no", "garbage"] {
+            guard.set(ENV_SYNC_ON_STARTUP, Some(value));
+            assert!(!sync_on_startup_from_env(), "expected false for {value:?}");
+        }
+    }
+
+    #[test]
+    fn load_sets_sync_on_startup_from_env() {
+        let suffix = format!(
+            "xbook-sync-on-startup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system time")
+                .as_nanos()
+        );
+        let config_root = std::env::temp_dir().join(format!("{suffix}-config"));
+        let data_root = std::env::temp_dir().join(format!("{suffix}-data"));
+
+        let mut guard = EnvGuard::new();
+        guard.set(ENV_CLIENT_ID, Some("test-client-id"));
+        guard.set(ENV_REDIRECT_URI, Some("http://localhost/callback"));
+        guard.set(ENV_SYNC_ON_STARTUP, Some("1"));
+        guard.set(
+            "XDG_CONFIG_HOME",
+            Some(config_root.to_str().expect("utf-8 path")),
+        );
+        guard.set(
+            "XDG_DATA_HOME",
+            Some(data_root.to_str().expect("utf-8 path")),
+        );
+        guard.set("HOME", Some("/tmp/home"));
+
+        let config = Config::load().expect("config should load");
+        assert!(config.sync_on_startup);
+
+        let _ = std::fs::remove_dir_all(&config_root);
+        let _ = std::fs::remove_dir_all(&data_root);
     }
 
     #[test]
