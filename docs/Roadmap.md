@@ -21,8 +21,9 @@
 | [B. Appendix B out of scope](#b-appendix-b-out-of-scope-v2) | 6 | R-101 – R-106 |
 | [C. Hardening & sync follow-ups](#c-hardening--sync-follow-ups) | 6 | R-201 – R-206 |
 | [D. Features.md Gherkin gaps](#d-featuresmd-gherkin-gaps) | 4 | R-301 – R-304 |
-| [E. TUI / operator convenience](#e-tui--operator-convenience) | 3 | R-401 – R-403 |
+| [E. TUI / operator convenience](#e-tui--operator-convenience) | 2 | R-401 – R-402 |
 | [F. Non-functional / release engineering](#f-non-functional--release-engineering) | 8 | R-501 – R-508 |
+| [G. Completed (shipped)](#g-completed-shipped) | 2 | R-403, R-505 |
 
 ---
 
@@ -261,10 +262,10 @@ Deferred from Phase 3.4 / 4 task docs; not in Appendix B but repeatedly noted as
 
 | Field | Value |
 |-------|-------|
-| **Priority** | _unset_ |
+| **Priority** | P1 |
 | **Source** | [`tui-sync-TASK.md`](tasks/complete/tui-sync-TASK.md) out of scope |
-| **Description** | Keyboard shortcut or palette command to queue `SyncCommand::Run { force_full: false }` on demand. Primary in-app sync path once R-403 makes launch/post-auth sync opt-in. |
-| **Workaround today** | `xbook sync` in another terminal; relaunch TUI. |
+| **Description** | Keyboard shortcut or palette command to queue `SyncCommand::Run { force_full: false }` on demand. **Primary in-app sync path** now that R-403 ships manual-only default (launch/post-auth sync is opt-in via `XBOOK_SYNC_ON_STARTUP`). |
+| **Workaround today** | `xbook sync` in another terminal; or `XBOOK_SYNC_ON_STARTUP=true` to restore automatic background sync. |
 
 ### R-402 — Force full sync from TUI
 
@@ -274,17 +275,6 @@ Deferred from Phase 3.4 / 4 task docs; not in Appendix B but repeatedly noted as
 | **Source** | [`tui-sync-TASK.md`](tasks/complete/tui-sync-TASK.md); [`tui-detail-TASK.md`](tasks/complete/tui-detail-TASK.md) |
 | **Description** | Expose `SyncCommand::Run { force_full: true }` from TUI (palette or modifier+key). |
 | **Workaround today** | `xbook sync --full` (CLI). |
-
-### R-403 — Manual-only sync by default (no startup sync)
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | Operator cost control; X API pay-per-use model (see R-204) |
-| **Description** | **Default**: do not run background sync on TUI launch or after successful authentication. Show cached bookmarks from SQLite immediately; operator syncs on demand via `xbook sync` (CLI) or R-401/R-402 (TUI). Rationale: X API calls incur cost; processing existing bookmarks is usually higher priority than fetching the latest. Optional config (e.g. `sync.on_startup = true`) for operators who want the current automatic behavior. |
-| **Workaround today** | Every launch and post-auth flow triggers automatic sync (Architecture §7.2). Avoid opening the TUI when you do not want a sync, or use `xbook sync` only from CLI without launching the TUI. |
-| **Depends on** | R-401 recommended for a discoverable in-app sync path; not strictly blocking |
-| **Likely touch** | `app.rs` bootstrap / post-auth sync triggers, `config.rs` (new default + opt-in flag), README operator notes |
 
 ---
 
@@ -320,15 +310,6 @@ Optional work to **ship, maintain, and document** the MVP — no new user-facing
 | **Description** | Audit completed task docs; mark global success criteria `[x]` where implementation satisfied them; ensure cross-links point to `complete/` paths. |
 | **Workaround today** | Implementation is done; docs are partially stale. |
 
-### R-505 — Architecture.md pointer to this roadmap
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | Documentation consistency |
-| **Description** | Add “Post-MVP roadmap” link under §11 or Appendix B in Architecture.md. |
-| **Depends on** | This document (done) |
-
 ### R-506 — `Features.md` ↔ implementation traceability matrix
 
 | Field | Value |
@@ -353,6 +334,30 @@ Optional work to **ship, maintain, and document** the MVP — no new user-facing
 | **Priority** | _unset_ |
 | **Source** | R-503 / open-source readiness |
 | **Description** | Add `LICENSE` (if not present), optional `CONTRIBUTING.md` if accepting external PRs. Required for crates.io and public repos. |
+
+---
+
+## G. Completed (shipped)
+
+Items moved here when implementation and task-doc sign-off are done. Task docs live in [`tasks/complete/`](tasks/complete/).
+
+### R-403 — Manual-only sync by default (no startup sync) ✓
+
+| Field | Value |
+|-------|-------|
+| **Priority** | P0 (done) |
+| **Shipped** | 2026-07-07 |
+| **Task doc** | [`manual-sync-default-TASK.md`](tasks/complete/manual-sync-default-TASK.md) |
+| **Summary** | TUI default is manual-only: cached bookmarks on launch/post-auth; no background sync unless `XBOOK_SYNC_ON_STARTUP=true`/`1`. Opt-in restores pre-R-403 autostart. Empty-list status hints `xbook sync`. |
+| **Follow-up** | R-401 (TUI manual sync) recommended so operators need not use CLI while in the app. |
+
+### R-505 — Architecture.md pointer to this roadmap ✓
+
+| Field | Value |
+|-------|-------|
+| **Priority** | P0 (done) |
+| **Shipped** | _prior to R-403_ |
+| **Summary** | `Architecture.md` header, §9, §11, and Appendix B link to this roadmap. |
 
 ---
 
@@ -387,7 +392,7 @@ Copy this table and fill **Priority** / **Target** when ready:
 | R-304 | Gherkin acceptance harness | P1 | | |
 | R-401 | Manual sync (TUI) | P1 | | |
 | R-402 | Force full sync (TUI) | P2 | | |
-| R-403 | Manual-only sync by default | P0 | | |
+| R-403 | Manual-only sync by default | P0 | done | [`manual-sync-default-TASK.md`](tasks/complete/manual-sync-default-TASK.md) |
 | R-501 | Version tag & release | P0 | | |
 | R-502 | CI pipeline | P0 | | |
 | R-504 | Task doc hygiene | P0 | | |
@@ -395,6 +400,10 @@ Copy this table and fill **Priority** / **Target** when ready:
 | R-506 | Features traceability matrix | P1 | | |
 | R-507 | CHANGELOG | P0 | | |
 | R-508 | License / contributing | P1 | | |
+
+**Open P0 (release engineering):** R-501, R-502, R-504, R-507 — no sub-rank; pick by release goals (CI and version tag often precede changelog).
+
+**Recommended next feature (P1):** **R-401** — TUI manual sync; primary in-app refresh path after R-403 manual-only default.
 
 ---
 
