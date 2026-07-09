@@ -22,8 +22,8 @@
 | [C. Hardening & sync follow-ups](#c-hardening--sync-follow-ups) | 6 | R-201 – R-206 |
 | [D. Features.md Gherkin gaps](#d-featuresmd-gherkin-gaps) | 4 | R-301 – R-304 |
 | [E. TUI / operator convenience](#e-tui--operator-convenience) | 2 | R-401 – R-402 |
-| [F. Non-functional / release engineering](#f-non-functional--release-engineering) | 8 | R-501 – R-508 |
-| [G. Completed (shipped)](#g-completed-shipped) | 2 | R-403, R-505 |
+| [F. Non-functional / release engineering](#f-non-functional--release-engineering) | 5 | R-501, R-504, R-506 – R-508 |
+| [G. Completed (shipped)](#g-completed-shipped) | 3 | R-403, R-502, R-505 |
 
 ---
 
@@ -291,16 +291,6 @@ Optional work to **ship, maintain, and document** the MVP — no new user-facing
 | **Description** | Align `Cargo.toml` version with git tag (e.g. `0.1.0` / `1.0.0`); short `RELEASE.md` or README section: build, test, smoke, tag, artifacts. |
 | **Workaround today** | `version = "0.1.0"` in crate; no tagged release. |
 
-### R-502 — CI pipeline (fmt, test, clippy)
-
-| Field | Value |
-|-------|-------|
-| **Priority** | _unset_ |
-| **Source** | Appendix B out of scope; common pre-share step |
-| **Description** | GitHub Actions / GitLab CI running `cargo fmt --check`, `cargo test`, `cargo clippy --all-targets` on push/PR. |
-| **Workaround today** | Manual toolchain gate (Phase H). |
-
-
 ### R-504 — Task doc hygiene in `tasks/complete/`
 
 | Field | Value |
@@ -359,6 +349,14 @@ Items moved here when implementation and task-doc sign-off are done. Task docs l
 | **Shipped** | _prior to R-403_ |
 | **Summary** | `Architecture.md` header, §9, §11, and Appendix B link to this roadmap. |
 
+### R-502 — CI pipeline (fmt, test, clippy) ✓
+
+| Field | Value |
+|-------|-------|
+| **Priority** | P0 (done) |
+| **Shipped** | 2026-07-09 |
+| **Summary** | GitHub Actions workflow (`.github/workflows/ci.yml`): `cargo fmt --check`, `clippy --all-targets --locked`, `test --locked` on push/PR. Standard `ubuntu-latest` only, path-filtered, cargo cache — GitHub Free–compliant. Root `rust-toolchain.toml` pins stable + rustfmt/clippy. |
+
 ---
 
 ## Prioritization worksheet
@@ -394,14 +392,14 @@ Copy this table and fill **Priority** / **Target** when ready:
 | R-402 | Force full sync (TUI) | P2 | | |
 | R-403 | Manual-only sync by default | P0 | done | [`manual-sync-default-TASK.md`](tasks/complete/manual-sync-default-TASK.md) |
 | R-501 | Version tag & release | P0 | | |
-| R-502 | CI pipeline | P0 | | |
+| R-502 | CI pipeline | P0 | done | `.github/workflows/ci.yml`, `rust-toolchain.toml` |
 | R-504 | Task doc hygiene | P0 | | |
 | R-505 | Architecture roadmap link | P0 | done | Linked in Architecture.md header, §9, §11, Appendix B |
 | R-506 | Features traceability matrix | P1 | | |
 | R-507 | CHANGELOG | P0 | | |
 | R-508 | License / contributing | P1 | | |
 
-**Open P0 (release engineering):** R-501, R-502, R-504, R-507 — no sub-rank; pick by release goals (CI and version tag often precede changelog).
+**Open P0 (release engineering):** R-501, R-504, R-507 — no sub-rank; pick by release goals (version tag often precedes changelog).
 
 **Recommended next feature (P1):** **R-401** — TUI manual sync; primary in-app refresh path after R-403 manual-only default.
 

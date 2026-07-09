@@ -38,6 +38,20 @@ cargo run -- auth
 cargo run -- auth status
 ```
 
+## CI
+
+![CI](https://github.com/guylemon/xbook/actions/workflows/ci.yml/badge.svg)
+
+On push and pull request (when `xbook/` or the workflow changes), GitHub Actions runs:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked
+cargo test --locked
+```
+
+Use the same commands locally before opening a PR. The workflow uses a standard `ubuntu-latest` runner only (GitHub Free–friendly).
+
 ## CLI reference
 
 | Command | Description |

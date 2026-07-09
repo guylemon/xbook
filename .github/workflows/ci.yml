@@ -1,0 +1,63 @@
+# R-502 — CI gate: fmt, clippy, test
+# Free-tier safe: ubuntu-latest only, no larger runners, no artifacts, path-filtered.
+#
+# Security (third-party action hardening):
+# - Pin actions to full commit SHAs (immutable); version tags in comments only.
+# - pull_request only (never pull_request_target); no secrets on this job.
+# - rust-cache: cache-bin false; save only on default branches; GitHub cache provider.
+
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - "xbook/**"
+      - ".github/workflows/ci.yml"
+      - "rust-toolchain.toml"
+  pull_request:
+    paths:
+      - "xbook/**"
+      - ".github/workflows/ci.yml"
+      - "rust-toolchain.toml"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: fmt · clippy · test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: xbook
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install Rust toolchain
+        # Action SHA for the @stable branch tip; installs channel from rust-toolchain.toml
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          workspaces: xbook
+          cache-bin: "false"
+          cache-provider: github
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked
+
+      - name: cargo test
+        run: cargo test --locked
